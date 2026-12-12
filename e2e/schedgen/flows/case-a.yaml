@@ -1,0 +1,34 @@
+# Case A: cache miss. A year/make/model that has never been generated.
+# Beats, segment order, timing, crossfades and particles are asserted from the recording
+# by verdict.mjs; this flow drives the app and asserts what the accessibility tree can show.
+appId: ${APP_ID}
+---
+- runFlow: _signup_to_form.yaml
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/mark?name=pre_submit"
+- tapOn:
+    text: "Add Vehicle"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: "Reading your ${YEAR} ${MAKE} ${MODEL}.s service intervals"
+    timeout: 20000
+# Beat 2 gives way to beat 3 as soon as the plan is verified, so it can be on screen for less
+# time than one accessibility snapshot takes here (0.4s in one run). These steps are best
+# effort and only warn; the recording is the assert (verdict.mjs: "beat 2 line",
+# "segments fill in order", "segment 3 only after the plan lands").
+- extendedWaitUntil:
+    visible: "Tailoring it to your vehicle's mileage"
+    timeout: 10000
+    optional: true
+- assertVisible:
+    id: "building-segment-fill-1"
+    optional: true
+- assertVisible:
+    id: "building-segment-fill-2"
+    optional: true
+- assertNotVisible:
+    id: "building-segment-fill-3"
+    optional: true
+- runFlow: _reveal_checks.yaml

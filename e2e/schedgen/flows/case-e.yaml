@@ -1,0 +1,14 @@
+# Case E: Reduce Motion on (set by run.sh through simctl before launch).
+# Beats, segment order, timing, crossfades and particles are asserted from the recording
+# by verdict.mjs; this flow drives the app and asserts what the accessibility tree can show.
+appId: ${APP_ID}
+---
+- runFlow: _signup_to_form.yaml
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/mark?name=pre_submit"
+- tapOn:
+    text: "Add Vehicle"
+    waitToSettleTimeoutMs: 300
+- runFlow: _reveal_checks.yaml

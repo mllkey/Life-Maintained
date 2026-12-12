@@ -790,7 +790,7 @@ export function BuildingScene({ config }: { config: BuildingConfig }) {
       <View style={[styles.progressRow, { marginHorizontal: 20 }]}>
         {SEGMENTS.map((n) => (
           <View key={n} style={styles.progressSegment}>
-            {beat >= n ? <View style={[styles.progressFill, { backgroundColor: config.tint }]} /> : null}
+            {beat >= n ? <View testID={`building-segment-fill-${n}`} style={[styles.progressFill, { backgroundColor: config.tint }]} /> : null}
           </View>
         ))}
       </View>

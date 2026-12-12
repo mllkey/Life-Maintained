@@ -1,0 +1,32 @@
+# Case D: a new (never generated) vehicle; the simulator goes to the home screen during
+# beat 1 and comes back 20 seconds later. Expect a normal completion and no false failure.
+appId: ${APP_ID}
+---
+- runFlow: _signup_to_form.yaml
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/mark?name=pre_submit"
+- tapOn:
+    text: "Add Vehicle"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: "Reading your .* service intervals"
+    timeout: 20000
+- pressKey: Home
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/mark?name=home_pressed"
+# Maestro has no sleep: wait 20s for an element that never exists.
+- extendedWaitUntil:
+    visible:
+      id: "schedgen-never-present"
+    timeout: 20000
+    optional: true
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/foreground"
+- runFlow: _reveal_checks.yaml
+- assertNotVisible: "Couldn.t build your schedule"

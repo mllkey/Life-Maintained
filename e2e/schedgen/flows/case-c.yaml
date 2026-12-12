@@ -1,0 +1,41 @@
+# Case C: the Supabase host is cut off the moment the scene mounts.
+# run.sh routes only that host through the harness tunnel (PAC, no app change); control.mjs
+# destroys the tunnel when the vehicle row appears, which is when the scene mounts and posts.
+# Whichever of the request, its abort or the count read fails, the scene must end on the
+# failure screen, never sit on the animation. Then: unblock, Try again, completion.
+appId: ${APP_ID}
+---
+- runFlow: _signup_to_form.yaml
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/proxied"
+- assertTrue: ${output.ctrl.proxied}
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/mark?name=pre_submit"
+- tapOn:
+    text: "Add Vehicle"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: "Couldn.t build your schedule"
+    timeout: 150000
+- assertVisible: "Try again"
+- assertNotVisible: "In progress"
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/mark?name=failure_seen"
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/allow"
+- tapOn:
+    text: "Try again"
+    waitToSettleTimeoutMs: 300
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/mark?name=retry_tapped"
+- runFlow: _reveal_checks.yaml

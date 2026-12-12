@@ -1,0 +1,22 @@
+[
+  { "make": "Toyota", "model": "Echo", "years": [2000, 2001, 2002, 2003, 2004, 2005] },
+  { "make": "Honda", "model": "Insight", "years": [2000, 2001, 2002, 2003, 2004, 2005, 2006] },
+  { "make": "Mazda", "model": "Protege", "years": [1999, 2000, 2001, 2002, 2003] },
+  { "make": "Nissan", "model": "Cube", "years": [2009, 2010, 2011, 2012, 2013, 2014] },
+  { "make": "Subaru", "model": "Baja", "years": [2003, 2004, 2005, 2006] },
+  { "make": "Honda", "model": "Element", "years": [2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011] },
+  { "make": "Toyota", "model": "Matrix", "years": [2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013] },
+  { "make": "Ford", "model": "Contour", "years": [1995, 1996, 1997, 1998, 1999, 2000] },
+  { "make": "Chevrolet", "model": "Prizm", "years": [1998, 1999, 2000, 2001, 2002] },
+  { "make": "Mazda", "model": "Tribute", "years": [2001, 2002, 2003, 2004, 2005, 2006, 2008, 2009, 2010, 2011] },
+  { "make": "Nissan", "model": "Xterra", "years": [2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015] },
+  { "make": "Honda", "model": "Crosstour", "years": [2012, 2013, 2014, 2015] },
+  { "make": "Toyota", "model": "Venza", "years": [2009, 2010, 2011, 2012, 2013, 2014, 2015] },
+  { "make": "Ford", "model": "Freestyle", "years": [2005, 2006, 2007] },
+  { "make": "Chevrolet", "model": "Cobalt", "years": [2005, 2006, 2007, 2008, 2009, 2010] },
+  { "make": "Subaru", "model": "Tribeca", "years": [2008, 2009, 2010, 2011, 2012, 2013, 2014] },
+  { "make": "Nissan", "model": "Quest", "years": [1999, 2000, 2001, 2002, 2004, 2005, 2006, 2007, 2008, 2009, 2011, 2012, 2013] },
+  { "make": "Ford", "model": "Windstar", "years": [1995, 1996, 1997, 1998, 1999, 2000, 2001, 2002, 2003] },
+  { "make": "Chevrolet", "model": "Uplander", "years": [2005, 2006, 2007, 2008] },
+  { "make": "Mazda", "model": "Millenia", "years": [1995, 1996, 1997, 1998, 1999, 2000, 2001, 2002] }
+]

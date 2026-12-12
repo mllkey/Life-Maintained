@@ -1,0 +1,124 @@
+# Shared lead-in: fresh install state, sign up a new account, pick Vehicle, and fill the
+# onboarding vehicle form. Stops before "Add Vehicle" so each case owns the submit.
+appId: ${APP_ID}
+---
+- launchApp:
+    appId: ${APP_ID}
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: "Create an account"
+    timeout: 60000
+- tapOn: "Create an account"
+# A tap landing while the first screen is still settling is dropped: try once more.
+- extendedWaitUntil:
+    visible: "Already have an account\\?"
+    timeout: 5000
+    optional: true
+- runFlow:
+    when:
+      visible: "Welcome back"
+    commands:
+      - tapOn: "Create an account"
+- extendedWaitUntil:
+    visible: "Already have an account\\?"
+    timeout: 15000
+- tapOn: "I agree to the Terms of Service and Privacy Policy"
+- tapOn: "you@example.com"
+- inputText: ${EMAIL}
+- tapOn: "Min. 8 characters, with uppercase and number"
+- inputText: ${PASSWORD}
+# The keyboard covers the confirm field: tap a label to drop it first.
+- tapOn: "Password"
+- tapOn:
+    text: "Confirm password"
+    index: 1
+- inputText: ${PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Get started"
+    timeout: 60000
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/mark?name=signed_up"
+- tapOn: "Get started"
+- extendedWaitUntil:
+    visible: "Tell us about your vehicle"
+    timeout: 30000
+
+# Pickers are Pressables, so their accessibility label is "<value>, go down".
+# Year: the sheet sits under the number pad; the pad's toolbar Done commits the typed year.
+- tapOn: "Year, go down"
+- tapOn: "Type a year..."
+- inputText: ${YEAR}
+- tapOn:
+    text: "Done"
+    childOf:
+      id: "Toolbar"
+- runFlow:
+    when:
+      visible: "Select Year"
+    commands:
+      - tapOn: "Done"
+
+# Make: search, drop the keyboard, pick the row.
+- tapOn: "Select make, go down"
+- tapOn: "Search makes…"
+- inputText: ${MAKE}
+- pressKey: Enter
+- tapOn: "${MAKE}, Forward"
+
+# Model: the field is a picker when NHTSA returns models, a plain input when it does not.
+# In the picker, take the exact row if NHTSA lists the model, else the "Use ..." custom row.
+- extendedWaitUntil:
+    visible: "Loading models.*"
+    timeout: 4000
+    optional: true
+- extendedWaitUntil:
+    notVisible: "Loading models.*"
+    timeout: 45000
+- runFlow:
+    when:
+      visible: "(Select or type model|Type a custom model), go down"
+    commands:
+      - tapOn: "(Select or type model|Type a custom model), go down"
+      - tapOn: "Search or type a custom model…"
+      - inputText: ${MODEL}
+      - pressKey: Enter
+      - runFlow:
+          when:
+            visible: "${MODEL}, Forward"
+          commands:
+            - tapOn: "${MODEL}, Forward"
+      - runFlow:
+          when:
+            visible: "Select Model"
+          commands:
+            - tapOn: 'add, Use "${MODEL}".*'
+- runFlow:
+    when:
+      visible: "e.g. Model name|Type your model name"
+    commands:
+      - tapOn: "e.g. Model name|Type your model name"
+      - inputText: ${MODEL}
+      - pressKey: Enter
+- assertVisible: "${MODEL}, go down|${MODEL}"
+
+# Mileage: the number pad's toolbar Done drops the keyboard after each entry.
+- tapOn: "45000"
+- inputText: ${MILEAGE}
+- tapOn:
+    text: "Done"
+    childOf:
+      id: "Toolbar"
+- tapOn: "Avg miles per month"
+- inputText: "900"
+- tapOn:
+    text: "Done"
+    childOf:
+      id: "Toolbar"
+- scrollUntilVisible:
+    element: "Add Vehicle"
+    direction: DOWN
+    visibilityPercentage: 100

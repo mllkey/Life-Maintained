@@ -1,0 +1,15 @@
+# Shared tail: the scene must hand off to plan-reveal within 90s, and the reveal must
+# show its cards at once: no skeleton, no spinner.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible: ".* is covered"
+    timeout: 90000
+- assertVisible: "First up"
+- assertNotVisible:
+    id: "plan-reveal-skeleton"
+- assertNotVisible: "In progress"
+- runScript:
+    file: js/ctrl.js
+    env:
+      CTRL_PATH: "/mark?name=reveal_seen"

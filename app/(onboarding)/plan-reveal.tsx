@@ -359,7 +359,7 @@ export default function PlanRevealScreen() {
             </Animated.View>
           </View>
         ) : !pollTimedOut ? (
-          <View style={styles.tasksSection}>
+          <View testID="plan-reveal-skeleton" style={styles.tasksSection}>
             {[0, 1, 2].map((i) => (
               <View key={i} style={styles.supportCard}>
                 <Row>
