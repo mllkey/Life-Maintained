@@ -15,6 +15,10 @@ function json(body: unknown, status = 200): Response {
 
 const VALID_TIERS = ["personal", "pro", "business"];
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && Array.isArray(value) === false;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -90,6 +94,79 @@ Deno.serve(async (req: Request) => {
   });
   const { data: { user }, error: authError } = await userClient.auth.getUser();
   if (authError || !user) return json({ error: "Unauthorized" }, 401);
+
+  // Authority mode (entitlement cutover, Stage 4D), read on every request and never cached.
+  // LEGACY: everything below runs exactly as before. Grants mode: the whole redemption is ONE
+  // database transaction (validation, use counter, redemption row, grant and cache projection),
+  // stamped by the database clock, and success is answered only after it has committed. If the
+  // mode cannot be read nothing is written and the caller gets the existing retryable error.
+  async function readAuthorityMode(): Promise<"LEGACY" | "GRANTS" | null> {
+    try {
+      const { data: modeValue, error: modeErr } = await admin.rpc("entitlement_authority_mode");
+      if (modeErr) {
+        console.error(`[apply-promo] authority mode unreadable: ${modeErr.code} ${modeErr.message}`);
+        return null;
+      }
+      return modeValue === "LEGACY" || modeValue === "GRANTS" ? modeValue : null;
+    } catch (e) {
+      console.error("[apply-promo] authority mode unreadable:", e);
+      return null;
+    }
+  }
+
+  const authorityMode = await readAuthorityMode();
+  if (authorityMode === null) return json({ error: "Could not apply code. Try again." }, 500);
+
+  if (authorityMode === "GRANTS") {
+    let outcome: unknown = null;
+    try {
+      const { data: redeemData, error: redeemErr } = await admin.rpc("redeem_promo_code", {
+        p_user_id: user.id,
+        p_promo_code_id: promoData.id,
+      });
+      if (redeemErr) {
+        console.error(`[apply-promo] atomic redemption failed: ${redeemErr.code} ${redeemErr.message}`);
+        return json({ error: "Could not apply code. Try again." }, 500);
+      }
+      outcome = redeemData;
+    } catch (e) {
+      console.error("[apply-promo] atomic redemption failed:", e);
+      return json({ error: "Could not apply code. Try again." }, 500);
+    }
+
+    const result: Record<string, unknown> = isRecord(outcome) ? outcome : {};
+    const status = result.status;
+    if (status === "redeemed") {
+      const grantedTier = result.tier;
+      const grantedDays = result.duration_days;
+      if (typeof grantedTier !== "string" || !VALID_TIERS.includes(grantedTier) || typeof grantedDays !== "number") {
+        console.error("[apply-promo] atomic redemption returned an unusable result");
+        return json({ error: "Could not apply code. Try again." }, 500);
+      }
+      const grantedLabel = grantedTier.charAt(0).toUpperCase() + grantedTier.slice(1);
+      return json({
+        success: true,
+        tier: grantedTier,
+        duration_days: grantedDays,
+        message: `${grantedLabel} access for ${grantedDays} days`,
+        grant: "issued",
+      });
+    }
+    if (status === "already_used") return json({ error: "You've already used this code" }, 409);
+    if (status === "expired") return json({ error: "This code has expired" }, 410);
+    if (status === "usage_limit") return json({ error: "This code has reached its usage limit" }, 410);
+    if (status === "invalid_config") return json({ error: "Invalid promo code configuration" }, 500);
+    if (status === "not_found") return json({ error: "Invalid promo code" }, 404);
+    if (status === "no_profile") return json({ error: "Could not read your profile. Try again." }, 500);
+    if (status === "lower_tier") {
+      const heldTier = typeof result.current_tier === "string" ? result.current_tier : "";
+      return json({ error: `You already have ${heldTier.charAt(0).toUpperCase() + heldTier.slice(1)} access, which is higher than this code provides.` }, 409);
+    }
+    // The mode changed between the read above and the transaction, or the result is unknown:
+    // nothing was written, the caller retries.
+    console.error(`[apply-promo] atomic redemption not applied: ${typeof status === "string" ? status : "unknown result"}`);
+    return json({ error: "Could not apply code. Try again." }, 500);
+  }
 
   if (promoData.expires_at && new Date(promoData.expires_at) < new Date()) {
     await redriveGrantIfRedeemed(promoData.id, user.id);
@@ -199,6 +276,15 @@ Deno.serve(async (req: Request) => {
   // The legacy redemption is complete. Add the independent grant for it; a failure here is
   // logged and reported as "pending", never as a failed redemption.
   const grant = await issuePromoGrant(redemption.id);
+
+  // This request started under LEGACY. If its grant was not written AND the mode is no longer
+  // positively LEGACY (a switch committed while it ran), the legacy write above is not what gives
+  // access any more, so it must not be reported as a success: the caller retries, and the retry
+  // re-drives the grant of the redemption recorded above. While the mode is LEGACY the answer
+  // below is unchanged.
+  if (grant === "pending" && (await readAuthorityMode()) !== "LEGACY") {
+    return json({ error: "Could not apply code. Try again." }, 500);
+  }
 
   const tierLabel = promoTier.charAt(0).toUpperCase() + promoTier.slice(1);
   return json({

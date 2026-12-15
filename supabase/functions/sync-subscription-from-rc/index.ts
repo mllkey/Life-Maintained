@@ -115,6 +115,24 @@ Deno.serve(async (req) => {
   );
   if (grantReconcile.result.status === "failed") {
     console.error(`[sync-rc] grants reconcile for ${userId}: ${describeGrantReconcile(grantReconcile.result)}`);
+    // Entitlement cutover, Stage 4D. While the mode is LEGACY a failed grant write changes
+    // nothing below (the legacy profile is the authority). In the grants mode the grant write IS
+    // the authority and the legacy write below would be replaced by the grant projection, so
+    // answering with the legacy outcome would acknowledge a sync that did not happen: the caller
+    // gets an existing retryable error instead. An unreadable mode is treated the same way.
+    let authorityMode: unknown = null;
+    try {
+      const { data: modeValue, error: modeErr } = await supabaseAdmin.rpc("entitlement_authority_mode");
+      if (modeErr) console.error(`[sync-rc] authority mode unreadable: ${modeErr.code} ${modeErr.message}`);
+      else authorityMode = modeValue;
+    } catch (e) {
+      console.error("[sync-rc] authority mode unreadable:", e);
+    }
+    if (authorityMode !== "LEGACY") {
+      return grantReconcile.result.code === "rc_unavailable"
+        ? jsonResponse({ error: "RevenueCat lookup failed" }, 502)
+        : jsonResponse({ error: "Update failed" }, 500);
+    }
   } else {
     console.log(`[sync-rc] grants reconcile for ${userId}: ${describeGrantReconcile(grantReconcile.result)}`);
   }
@@ -123,17 +141,11 @@ Deno.serve(async (req) => {
     ? { status: "applied", ...grantReconcile.result.shadow }
     : { status: "failed", code: grantReconcile.result.code };
 
-  let rcLookup = grantReconcile.lookup;
-
-  if (
-    !rcLookup.ok &&
-    rcLookup.status === 404 &&
-    typeof profile.revenuecat_customer_id === "string" &&
-    profile.revenuecat_customer_id.length > 0 &&
-    profile.revenuecat_customer_id !== userId
-  ) {
-    rcLookup = await fetchRevenueCatSubscriber(profile.revenuecat_customer_id);
-  }
+  // The ONE RevenueCat lookup of this request, made under the JWT-verified user id. Entitlement
+  // cutover, Stage 4D: there is no second lookup under the customer id stored on the profile. That
+  // column is client-writable and can name another customer (an alias), so it is never used to
+  // decide whose RevenueCat state is read.
+  const rcLookup = grantReconcile.lookup;
 
   if (!rcLookup.ok && rcLookup.status !== 404) {
     console.error("[sync-rc] RC returned", rcLookup.status);
@@ -170,11 +182,6 @@ Deno.serve(async (req) => {
   }
 
   const tier = entitlementIdsToTier(activeEntIds);
-
-  const originalAppUserId = typeof subscriber.original_app_user_id === "string"
-    ? subscriber.original_app_user_id
-    : null;
-  const rcCustomerId = originalAppUserId && originalAppUserId.length > 0 ? originalAppUserId : userId;
 
   // One rule for pull (here) and push (revenuecat-webhook): RC may upgrade or
   // refresh, but never downgrades a locally-granted entitlement that is still
@@ -213,7 +220,7 @@ Deno.serve(async (req) => {
     .update({
       subscription_tier: decision.tier,
       subscription_expires_at: decision.expiresAt,
-      revenuecat_customer_id: rcCustomerId,
+      revenuecat_customer_id: userId,
     })
     .eq("user_id", userId);
 

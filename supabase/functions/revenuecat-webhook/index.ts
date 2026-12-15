@@ -439,59 +439,26 @@ async function reconcileGrantsForEvent(
   }
 }
 
+// Legacy profile step: which profile an event may write. Entitlement cutover, Stage 4D: the profile
+// is bound ONLY through the verified owner rule above (a RevenueCat identity that IS the profile's
+// own user id; more than one such profile is a conflict). The stored customer-id column is never
+// used to select a profile: a profile that merely references one of the event's ids through that
+// column (an alias) is not matched, so no event can write another account's row.
 async function findProfile(
   supabase: SupabaseClient,
   candidates: string[]
 ): Promise<ProfileMatch> {
-  const seen = new Set<string>();
-  const ids = candidates.filter((c): c is string => typeof c === "string" && c.length > 0 && !seen.has(c) && (seen.add(c), true));
-  if (ids.length === 0) return { kind: "none" };
+  const owner = await resolveVerifiedOwner(supabase, candidates);
+  if (owner.kind === "error") return { kind: "ambiguous", reason: owner.reason };
+  if (owner.kind === "none") return { kind: "none" };
 
-  const { data: byRc, error: rcErr } = await supabase
+  const { data, error } = await supabase
     .from("profiles")
     .select(PROFILE_COLUMNS)
-    .in("revenuecat_customer_id", ids);
-  if (rcErr) {
-    return { kind: "ambiguous", reason: `findProfile rc lookup failed: ${rcErr.message}` };
-  }
-  if (byRc && byRc.length > 1) {
-    return { kind: "ambiguous", reason: `Multiple profiles matched revenuecat_customer_id candidates: ${ids.join(", ")}` };
-  }
-  if (byRc && byRc.length === 1) {
-    return { kind: "one", profile: byRc[0] as any };
-  }
-
-  // user_id is a uuid column — only query with candidates that can be
-  // normalized into canonical UUID form first. Non-UUID aliases
-  // (RCAnonymousID, etc.) are still searched via the revenuecat_customer_id
-  // lookup above.
-  const normalizedUuidIds = Array.from(
-    new Set(
-      ids
-        .map(normalizeUuidCandidate)
-        .filter((v): v is string => v !== null)
-    )
-  );
-  const filteredOut = ids.length - normalizedUuidIds.length;
-  if (filteredOut > 0) {
-    console.log(`[WEBHOOK] findProfile: filtered ${filteredOut} non-UUID candidate(s) from user_id lookup`);
-  }
-  if (normalizedUuidIds.length > 0) {
-    const { data: byUser, error: userErr } = await supabase
-      .from("profiles")
-      .select(PROFILE_COLUMNS)
-      .in("user_id", normalizedUuidIds);
-    if (userErr) {
-      return { kind: "ambiguous", reason: `findProfile user lookup failed: ${userErr.message}` };
-    }
-    if (byUser && byUser.length > 1) {
-      return { kind: "ambiguous", reason: `Multiple profiles matched user_id candidates: ${normalizedUuidIds.join(", ")}` };
-    }
-    if (byUser && byUser.length === 1) {
-      return { kind: "one", profile: byUser[0] as any };
-    }
-  }
-
+    .eq("user_id", owner.userId);
+  if (error) return { kind: "ambiguous", reason: `owner profile read failed: ${error.message}` };
+  const rows: WebhookProfile[] = Array.isArray(data) ? data : [];
+  if (rows.length === 1) return { kind: "one", profile: rows[0] };
   return { kind: "none" };
 }
 
@@ -502,49 +469,10 @@ async function handleEvent(
   appUserId: string
 ): Promise<ProcessResult> {
   if (eventType === "TRANSFER") {
-    const from: string[] = Array.isArray(event.transferred_from) ? event.transferred_from : [];
-    const to: string[] = Array.isArray(event.transferred_to) ? event.transferred_to : [];
-    if (to.length === 0) return { status: "skipped", reason: "TRANSFER with no transferred_to" };
-    if (from.length === 0) return { status: "skipped", reason: "TRANSFER with no transferred_from" };
-
-    const destinationId = to[0];
-
-    const { data: fromProfiles, error: fromErr } = await supabase
-      .from("profiles")
-      .select("user_id, revenuecat_customer_id")
-      .in("revenuecat_customer_id", from);
-    if (fromErr) return { status: "failed", error: `TRANSFER from-lookup failed: ${fromErr.message}` };
-
-    if (!fromProfiles || fromProfiles.length === 0) {
-      return { status: "skipped", reason: "TRANSFER but no profile matches transferred_from" };
-    }
-
-    if (fromProfiles.length > 1) {
-      return { status: "failed", error: `TRANSFER matched ${fromProfiles.length} profiles — manual review required` };
-    }
-
-    const sourceProfile = fromProfiles[0];
-
-    const { data: destProfiles, error: destErr } = await supabase
-      .from("profiles")
-      .select("user_id")
-      .eq("revenuecat_customer_id", destinationId);
-    if (destErr) return { status: "failed", error: `TRANSFER dest-lookup failed: ${destErr.message}` };
-
-    if (destProfiles && destProfiles.length > 0) {
-      const conflicts = destProfiles.filter(p => p.user_id !== sourceProfile.user_id);
-      if (conflicts.length > 0) {
-        return { status: "skipped", reason: `TRANSFER destination ${destinationId} already mapped to another profile` };
-      }
-    }
-
-    const { error: updErr } = await supabase
-      .from("profiles")
-      .update({ revenuecat_customer_id: destinationId })
-      .eq("user_id", sourceProfile.user_id);
-    if (updErr) return { status: "failed", error: `TRANSFER repoint failed: ${updErr.message}` };
-
-    return { status: "processed", note: `TRANSFER repointed profile ${sourceProfile.user_id} → ${destinationId}` };
+    // The legacy link repoint is retired (entitlement cutover, Stage 4D): a transfer no longer
+    // selects or writes any profile through a stored customer id. Both verified owners are
+    // reconciled by the grant step, which is atomic for the two of them.
+    return { status: "skipped", reason: "TRANSFER: no legacy profile write, grant reconcile only" };
   }
 
   if (PASSIVE_EVENTS.has(eventType)) {
@@ -602,7 +530,7 @@ async function handleEvent(
       .update({
         subscription_tier: tier,
         subscription_expires_at: expiresAt,
-        revenuecat_customer_id: appUserId || candidates[0],
+        revenuecat_customer_id: profileUserId,
       })
       .eq("user_id", profileUserId);
 
