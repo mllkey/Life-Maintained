@@ -14,7 +14,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.98.0";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.98.0";
 import * as XLSX from "./vendor/xlsx.mjs";
-import Papa from "npm:papaparse@5";
+import Papa from "npm:papaparse@5.5.4";
 import { corsHeaders, handlePreflight } from "../_shared/cors.ts";
 import { jsonResponse } from "../_shared/json.ts";
 import { requireUser, AuthError } from "../_shared/auth.ts";
